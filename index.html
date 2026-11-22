@@ -190,6 +190,10 @@ function home(){
     <button class="card tile" data-go="#list/japanese"><b>国語</b><span>${cntOf("japanese")}</span></button>
     <button class="card tile" data-go="#list/society"><b>社会</b><span>${cntOf("society")}</span></button>
   </div>
+  <h2>10月模試の復習・強化</h2>
+  <div class="grid">
+    <button class="card tile" data-go="#mrev"><b>10月模試の復習・強化</b><span>${mrevCnt()}</span></button>
+  </div>
   <h2>適性検査 模擬試験</h2>
   <div class="grid">
     <button class="card tile" data-go="#mock/I"><b>適性検査Ⅰ</b><span>算数・理科の3課題（45分）</span></button>
@@ -213,6 +217,19 @@ function home(){
 }
 
 const SUBJT = {math:"算数", science:"理科", japanese:"国語", society:"社会"};
+function mrevCnt(){ const ps = P.filter(p => p.mr); const L = Buddy.lap(); const d = ps.filter(p => db.results.some(r => r.pid === p.id && (r.lap || 1) === L)).length; return d + " / " + ps.length + " 問 取り組み済み"; }
+function mrev(){
+  title("10月模試の復習・強化"); setHdr(""); showFab(false);
+  const item = p => `<button class="card item" data-go="#p/${p.id}"><span class="t"><b>${esc(p.title)}</b><br><span class="muted">${esc(fieldOf(p))} ・ ${maxOf(p)}点</span></span>${stars(p.star)}${badge(p.id)}</button>`;
+  const rev = P.filter(p => p.mr === "rev"), str = P.filter(p => p.mr === "str");
+  let h = '<p class="muted">10月の模擬試験で出た内容の、練習用の問題です。まず「復習」で同じタイプの問題をやり直し、そのあと「強化」でくり返し練習しましょう。<b>だれでもできる問題を、まちがえずに取る</b>ことが大切です。</p>';
+  h += '<h2>① 復習：模試と同じタイプの問題</h2>';
+  [["I","適性検査Ⅰ（算数・理科）"],["II","適性検査Ⅱ（国語・社会）"]].forEach(([k,n]) => { const L = rev.filter(p => p.sub === k); if (L.length) h += '<h3>'+n+'</h3>' + L.map(item).join(""); });
+  h += '<h2>② 強化：苦手をなくす練習</h2>';
+  const g = {}; str.forEach(p => (g[fieldOf(p)] = g[fieldOf(p)] || []).push(p));
+  for (const f in g) h += '<h3>'+esc(f)+'</h3>' + g[f].map(item).join("");
+  $("#app").innerHTML = h;
+}
 function cntOf(k){ const ps = P.filter(p => Buddy.subjOf(p) === k); const L = Buddy.lap(); const d = ps.filter(p => db.results.some(r => r.pid === p.id && (r.lap || 1) === L)).length; return d + " / " + ps.length + " 問 取り組み済み"; }
 function list(sub){
   title(SUBJT[sub] || SUBN[sub]); setHdr(""); showFab(false);
@@ -544,9 +561,9 @@ function stats(){
 
 /* ---------- 弱点分析（分野ごと） ---------- */
 const FIELD = {M1:"回路・スイッチ",M3:"条件整理・場合の数",M8:"条件整理・場合の数",M4:"割合・割引・利益",M5:"割合・割引・利益",M6:"仕事算・旅人算",M7:"規則性・暗号",M9:"図形（等積変形）",M10:"平均・濃度",M11:"比例・反比例の説明",M12:"立体",M13:"立体",M14:"グラフの読み取り",
-  S1:"空気・水・温度と体積",S2:"流れる水・地層",S3:"植物・だ液の実験",S4:"太陽・光電池",S5:"熱の伝わり方",S6:"水溶液",S7:"電磁石",S8:"月・星",S9:"てこ",S10:"仮説と検証",
+  S1:"空気・水・温度と体積",S2:"流れる水・地層",S3:"植物・だ液の実験",S4:"太陽・光電池",S5:"熱の伝わり方",S6:"水溶液",S7:"電磁石",S8:"月・星",S9:"てこ",S10:"仮説と検証",S11:"顕微鏡の使い方",S12:"ヒトとメダカの発生",S13:"水の状態変化",
   J1:"語句",J2:"語句",J3:"読解・要約",J4:"読解・要約",J5:"物語文・たとえ話",J6:"資料から考えを書く",W1:"作文（選んで書く）",W2:"作文（提案）",
-  C1:"地理",C2:"資料の読み取り",C3:"防災",C4:"産業・地域",C5:"歴史",C6:"持続可能な社会"};
+  C1:"地理",C2:"資料の読み取り",C3:"防災",C4:"産業・地域",C5:"歴史",C6:"持続可能な社会",C7:"地形図の読み取り"};
 const fieldOf = p => FIELD[String(p.pat).split("・")[0]] || p.unit;
 function weakData(){
   const F = {};
@@ -656,7 +673,7 @@ function route(){
   stopTimer(); cur = null; window.scrollTo(0,0);
   const h = location.hash.replace(/^#/,"").split("/");
   if (h[0] === "weak" || h[0] === "stats" || h[0] === "mweak") { if (!window.__parent) { location.hash = ""; return; } } else window.__parent = false;
-  ({"list": () => list(h[1]), "p": () => practice(h[1]), "mock": () => mockStart(h[1], h[2]), "stats": stats, "weak": weak, "review": review, "inbox": () => inbox(), "mscore": () => inbox(false, true), "mweak": mockWeak, "buddy": () => Buddy.page(), "boss": () => Buddy.boss(), "codex": () => Buddy.codex()}[h[0]] || home)();
+  ({"list": () => list(h[1]), "p": () => practice(h[1]), "mock": () => mockStart(h[1], h[2]), "stats": stats, "weak": weak, "review": review, "mrev": mrev, "inbox": () => inbox(), "mscore": () => inbox(false, true), "mweak": mockWeak, "buddy": () => Buddy.page(), "boss": () => Buddy.boss(), "codex": () => Buddy.codex()}[h[0]] || home)();
   $("#back").classList.toggle("hide", !h[0]);
 }
 addEventListener("hashchange", route);
