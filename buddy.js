@@ -659,7 +659,9 @@ window.BUDDY_CFG = {
     {id: "gp", n: "マッ○マン", img: "c_gp.webp", cut: "c_gp_cut.webp", skill: "マッ○マンパンチ", xp: 500, streak: 15, hint: "経験値500と、連続15日でお助けキャラになる",
      title: "続ける力のヒーロー", say: ["やっと会えたな！", "毎日続けてきた君の力、ずっと見ていたぞ。"]},
     {id: "mama", n: "女神ママテミス", img: "c_mama.webp", cut: "c_mama_cut.webp", skill: "ストロングリジェクション", cond: "god", hint: "全知全能の神に3回負けると、現れる",
-     title: "母なる女神の加護", say: ["あらあら、神さまに負けちゃったの？", "大丈夫。ママの大すきな梅の力、見せてあげる！"]}
+     title: "母なる女神の加護", say: ["あらあら、神さまに負けちゃったの？", "大丈夫。ママの大すきな梅の力、見せてあげる！"]},
+    {id: "family", n: "家族の力", img: "c_family.webp", cut: "c_family_cut_name.webp", alt: "c_family_cut.webp", ms: 2800, wide: true, skill: "家族の応援", cond: "fin", hint: "仕上げ問題を50問解くと、現れる",
+     title: "家族の応援を受けし者", say: ["ここまで、よくがんばったね！", "みんなで応援しているよ。"]}
   ];
   const specialsOf = () => { const b = B(); b.specials = b.specials || {}; return b.specials; };
   const friendCount = () => (B().friends || []).length + Object.keys(specialsOf()).length;
@@ -667,6 +669,7 @@ window.BUDDY_CFG = {
     const b = B(), sp = specialsOf(); b.xpMax = Math.max(b.xpMax || 0, b.xp);
     const best = streakInfo().best;
     SPECIALS.forEach(s => { if (!s.cond && !sp[s.id] && b.xpMax >= s.xp && best >= s.streak) { sp[s.id] = todayStr(); evs.push({kind: "special", id: s.id}); } });
+    SPECIALS.forEach(s => { if (s.cond === "fin" && !sp[s.id] && finDone()) { sp[s.id] = todayStr(); evs.push({kind: "special", id: s.id}); } });
   }
   function specialOverlay(ids, done) {
     const id = ids[0], s = SPECIALS.find(x => x.id === id); if (!s) { if (done) done(); return; }
@@ -686,7 +689,7 @@ window.BUDDY_CFG = {
     dragon:  {stage: 3, min: 50, avg: 65},
     devil2:  {stage: 3, min: 58, avg: 72},
     dragon2: {stage: 3, min: 65, avg: 78},
-    god:     {stage: 3, min: 72, avg: 84, mock: true, friends: 1}
+    god:     {stage: 0, fin: true}     // 仕上げ問題50問を解く（段階・手前のBOSSは問わない）
   };
   const LAP_UP = 10;
   const GOD_LOSS_FOR_MAMA = 3;     // 神に3回負けると、女神ママテミスがお助けキャラになる（負けるたびに数える）
@@ -725,7 +728,7 @@ window.BUDDY_CFG = {
 
   /* ---------- お助けキャラ（旅立ったキャラ・特別なキャラ）---------- */
   const friendHelper = (t, key) => ({key: key, n: TYPES[t].n, img: skillImg(t), cut: "c_" + t + "_3_nb.webp", skill: SKILL_NAMES[t][2], type: t});
-  const specialHelper = s => ({key: s.id, n: s.n, img: s.img, cut: s.cut || s.img, skill: s.skill, special: true});
+  const specialHelper = s => ({key: s.id, n: s.n, img: s.img, cut: s.cut || s.img, alt: s.alt, ms: s.ms, wide: s.wide, skill: s.skill, special: true});
   function helpers() {
     const out = [];
     (B().friends || []).forEach((x, i) => out.push(friendHelper(x.type, "f" + i)));
@@ -733,6 +736,7 @@ window.BUDDY_CFG = {
     return out;
   }
 
+  const finDone = () => { const s = window.finState && window.finState(); return !!s && s.godDone >= s.godTotal; };
   function bossCheck(id, f) {
     f = f || form();
     const r = BOSS_CFG[id], prof = proficiency(), lacks = [], subs = [], up = (lap() - 1) * LAP_UP;
@@ -742,6 +746,7 @@ window.BUDDY_CFG = {
     if (av && SUBJ.reduce((a, s) => a + prof[s], 0) / SUBJ.length < av) lacks.push("avg");
     if (r.mock && !mockOk(lap())) lacks.push("mock");
     if (r.friends && friendCount() < r.friends) lacks.push("friends");
+    if (r.fin && !finDone()) lacks.push("fin");
     return {ok: !lacks.length && !subs.length, lacks, subs, need: r, up};
   }
   function bossHint(c) {
@@ -750,6 +755,7 @@ window.BUDDY_CFG = {
     if (c.subs.length) a.push("特に「" + c.subs.map(s => SUBJN[s]).join("」「") + "」のパワーがたりないようだ。");
     else if (c.lacks.includes("avg")) a.push("4科目全体のパワーを、もう少し上げよう。");
     if (c.lacks.includes("mock")) a.push("模擬テスト（Ⅰ・Ⅱ）で力を試してみよう。");
+    if (c.lacks.includes("fin")) a.push("仕上げ問題を、全部解いてみよう。");
     if (c.lacks.includes("friends")) a.push("お助けキャラを増やそう（今 " + friendCount() + " / " + c.need.friends + "）。");
     if (c.up > 0) a.push("今 " + lap() + " 周目。BOSSも 強くなっているよ。");
     return a;
@@ -771,7 +777,7 @@ window.BUDDY_CFG = {
   function bossAttacks(id, f, force) {
     const c = bossCheck(id, f), stageOk = !c.lacks.includes("stage");
     let res = SUBJ.map(sj => stageOk && !c.subs.includes(sj));
-    res.push(stageOk && !c.lacks.some(x => x === "avg" || x === "mock" || x === "friends"));
+    res.push(stageOk && !c.lacks.some(x => x === "avg" || x === "mock" || x === "friends" || x === "fin"));
     if (force === "ok") res = res.map(() => true); else if (force === "ng") res = res.map(() => false);
     return {c, res, win: res.every(Boolean)};
   }
@@ -819,7 +825,7 @@ window.BUDDY_CFG = {
 
   // カットイン（必殺技・お助けキャラ共通）。画面をタップするとすぐ終わる。戻り値＝いますぐ終わらせる関数
   function cutIn(layer, o, done) {
-    const el = document.createElement("div"); el.className = "bb-ci" + (o.helper ? " hp" : "");
+    const el = document.createElement("div"); el.className = "bb-ci" + (o.helper ? " hp" : "") + (o.wide ? " wide" : "");
     el.style.setProperty("--c1", o.cols[0]); el.style.setProperty("--c2", o.cols[o.cols.length - 1]);
     el.innerHTML = `<div class="bb-ci-bg"></div><div class="bb-ci-rays"></div><img class="bb-ci-img" alt="" draggable="false" src="${o.img}"><div class="bb-ci-txt"><small>${esc(o.who)}</small><b>${esc(o.title)}</b></div>`;
     const im = el.querySelector("img"); im.onerror = () => { im.onerror = null; if (o.alt) im.src = o.alt; };
@@ -888,7 +894,7 @@ window.BUDDY_CFG = {
         const next = () => {
           if (skipped || i >= H.length) { sk.remove(); layer.innerHTML = ""; done(); return; }
           const h = H[i++]; msg.textContent = h.n + "が かけつけた！　" + h.skill + "！";
-          cur = cutIn(layer, {who: h.n, title: h.skill, img: h.cut, alt: h.img, cols: ["#ffd23a", "#ff7a3a"], ms: 1500, helper: true, sfx: sfxDon}, () => {
+          cur = cutIn(layer, {who: h.n, title: h.skill, img: h.cut, alt: h.alt || h.img, cols: ["#ffd23a", "#ff7a3a"], ms: h.ms || 1500, wide: h.wide, helper: true, sfx: sfxDon}, () => {
             bimg.classList.remove("shake"); void bimg.offsetWidth; bimg.classList.add("shake"); flash.classList.remove("go"); void flash.offsetWidth; flash.classList.add("go");
             setTimeout(next, 200);
           });
@@ -949,26 +955,16 @@ window.BUDDY_CFG = {
     }
   }
 
-  // 神降臨：龍王パパムートを初めて倒したときの演出。この後「神に挑戦」が選べるようになる
+  // 神降臨：神に挑戦する条件（仕上げ問題50問）を満たしたときの演出。この後「神に挑戦」が選べるようになる
   function godDescent(dev) {
     const bo = BOSSES.find(x => x.id === "god"), b = B(); if (!dev) { b.godSeen = todayStr(); persist(); }
     const o = document.createElement("div"); o.className = "bd-evo"; document.body.appendChild(o);
     const close = () => { o.remove(); boss(); };
-    o.innerHTML = `<div class="box" style="background:#101a33;color:#fff"><h2 style="color:#fff">これで 全部 倒した……と 思いきや</h2><p style="font-size:20px;margin:30px 0">…… 空が、光り始めた ……</p></div>`;
+    o.innerHTML = `<div class="box" style="background:#101a33;color:#fff"><h2 style="color:#fff">仕上げを やりきった……その時</h2><p style="font-size:20px;margin:30px 0">…… 空が、光り始めた ……</p></div>`;
     setTimeout(() => {
-      o.innerHTML = `<div class="bb-flash"></div><div class="box"><h2>神が 降臨した！</h2><div class="bb-descend"><img class="bb-img" alt="" src="${bo.img}"></div><div class="bb-name">${esc(bo.n)}</div><div class="bd-rmsg"><b>「汝、更なる力を求めるか？」</b></div><div class="row" style="justify-content:center;margin-top:12px"><button class="primary" id="gdOk">次へ</button></div></div>`;
-      o.querySelector("#gdOk").onclick = power;
+      o.innerHTML = `<div class="bb-flash"></div><div class="box"><h2>神が 降臨した！</h2><div class="bb-descend"><img class="bb-img" alt="" src="${bo.img}"></div><div class="bb-name">${esc(bo.n)}</div><div class="bd-rmsg"><b>「汝の積み重ね、見届けた。力を示してみよ。」</b></div><div class="row" style="justify-content:center;margin-top:12px"><button class="primary" id="gdOk">次へ</button></div></div>`;
+      o.querySelector("#gdOk").onclick = close;
     }, 2400);
-    function power() {
-      o.className = "bd-evo bb-powerbg";
-      o.innerHTML = `<div class="bb-power"><img class="bb-img" alt="" src="${bo.img}"><div class="bb-power-t">ゴゴゴゴゴ……！</div></div>`;
-      try { const a = ac(); if (a) { const t = a.currentTime; noise(t, 1.6, 0.4, 100); tone(t, 80, 40, 1.6, 0.45, "sawtooth"); tone(t + 1.5, 200, 40, 0.8, 0.5); } } catch (e) {}
-      setTimeout(() => {
-        o.className = "bd-evo";
-        o.innerHTML = `<div class="box"><div class="bb-appear"><img class="bb-img" alt="" src="${bo.img}"></div><div class="bd-rmsg"><b>神が 圧倒的な力を 見せつけた……！</b><p>相手は神です。今のままでは勝てません。力をつけてチャレンジしましょう。</p></div><div class="row" style="justify-content:center;margin-top:12px"><button class="primary" id="gdBk">戻る</button></div></div>`;
-        o.querySelector("#gdBk").onclick = close;
-      }, 2800);
-    }
   }
   function toBeContinued(dev) {
     if (!dev) { const b = B(); b.cleared = todayStr(); persist(); }
@@ -1188,17 +1184,20 @@ window.BUDDY_CFG = {
   function boss() {
     title("BOSSに挑戦"); setHdr(""); showFab(false);
     const b = B(), st = bossState();
-    if (b.godSeen && !bossWon("dragon2")) { delete b.godSeen; persist(); }   // 旧版で先に神が出ていた場合は、真・龍王を倒すまで隠す
-    if (!devMode && bossWon("dragon2") && !b.godSeen) { godDescent(); return; }
+    const godOpen = bossCheck("god").ok;
+    if (b.godSeen && !bossWon("god") && !godOpen) { delete b.godSeen; persist(); }   // 条件を満たすまで神は隠す
+    if (!devMode && godOpen && !bossWon("god") && !b.godSeen) { godDescent(); return; }
     const next = BOSSES.find(x => !bossWon(x.id));
     const rows = BOSSES.filter(x => x.id !== "god" || b.godSeen || devMode).map(x => {
-      const w = bossWon(x.id), isNext = next && next.id === x.id, god = x.id === "god";
+      const w = bossWon(x.id), god = x.id === "god", isNext = god || (next && next.id === x.id);
       if (w) return `<div class="card bb-row"><img src="${x.img}" alt="" draggable="false"><div><b>${esc(x.n)}</b><br><span class="muted">倒した ✓　称号「${esc(x.title)}」</span><br><button data-boss="${x.id}" style="margin-top:8px">もう一度挑戦</button></div></div>`;
-      if (isNext) return `<div class="card bb-row now"><img src="${x.img}" alt="" draggable="false"><div><b>${esc(x.n)}</b><br><span class="muted">「${esc(x.appear)}」</span>${god && friendCount() < 1 ? '<br><span class="muted">お助けキャラが いないと、勝てないかも…</span>' : ""}<br><button class="primary" data-boss="${x.id}" style="margin-top:8px">${god ? "神に挑戦" : "挑戦する"}</button></div></div>`;
+      if (isNext) return `<div class="card bb-row now"><img src="${x.img}" alt="" draggable="false"><div><b>${esc(x.n)}</b><br><span class="muted">「${esc(x.appear)}」</span><br><button class="primary" data-boss="${x.id}" style="margin-top:8px">${god ? "神に挑戦" : "挑戦する"}</button></div></div>`;
       return `<div class="card bb-row lock"><img src="${BLANK}" alt="" draggable="false"><div><b>？？？</b><br><span class="muted">前のBOSSを倒すと 現れる</span></div></div>`;
     }).join("");
     const dv = devMode ? `<div class="card" style="border:2px dashed #b36bff"><b>開発者モード ON</b><p class="note" style="margin:4px 0 8px">条件に関係なく、どのBOSSとも戦えます。結果は記録されません。</p><div class="row">${BOSSES.map(x => `<button class="primary small" data-dev="${x.id}">${esc(x.n)}と戦う</button>`).join("")}</div><div class="row" style="margin-top:8px"><button class="small" id="dvDesc">神降臨の演出を見る</button><button class="small" data-gseq="2">神・第2形態を見る</button><button class="small" data-gseq="3">神・第3形態を見る</button><button class="small" id="dvTbc">To Be Continued を見る</button></div></div>` : "";
-    $("#app").innerHTML = `<p class="muted">キャラクターを育てて、BOSSに挑戦しよう。負けても、失うものは 何もないよ。</p>${dv}${rows}${b.cleared ? '<div class="card" style="text-align:center"><b>To Be Continued...</b></div>' : ""}${titlesHTML()}`;
+    const fs = window.finState && window.finState();
+    const road = fs && !b.godSeen && !bossWon("god") ? `<div class="card"><b>神への道</b><br><span class="muted">仕上げ問題 ${fs.godDone} / ${fs.godTotal} 問</span></div>` : "";
+    $("#app").innerHTML = `<p class="muted">キャラクターを育てて、BOSSに挑戦しよう。負けても、失うものは 何もないよ。</p>${dv}${road}${rows}${b.cleared ? '<div class="card" style="text-align:center"><b>To Be Continued...</b></div>' : ""}${titlesHTML()}`;
     document.querySelectorAll("[data-boss]").forEach(el => { el.onclick = () => bossFight(el.dataset.boss); });
     document.querySelectorAll("[data-dev]").forEach(el => { el.onclick = () => devSelect(el.dataset.dev); });
     document.querySelectorAll("[data-gseq]").forEach(el => { el.onclick = () => { ac(); bgmStart("bgm_god.mp3"); godSeq(+el.dataset.gseq, true); }; });
@@ -1272,6 +1271,7 @@ window.BUDDY_CFG = {
   @keyframes ciSlideR{from{transform:translateX(70%);opacity:0}to{transform:none;opacity:1}}
   @keyframes ciPop{from{transform:scale(2.2);opacity:0}to{transform:none;opacity:1}}
   .bb-ci.hp .bb-ci-img{left:auto;right:0}
+  .bb-ci.hp.wide .bb-ci-img{left:50%;right:auto;width:100%;max-width:100%;height:76%;object-position:bottom;animation:ciSlide .5s ease-out}
   /* ---- カード召喚 ---- */
   .bb-sum{position:relative;width:100%;height:100%;perspective:1100px;overflow:hidden;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle,#2b3a73,#0b1020 75%);cursor:pointer}
   .bb-sum-bg{position:absolute;inset:-60%;background:repeating-conic-gradient(from 0deg,rgba(255,255,255,.1) 0 7deg,transparent 7deg 16deg);animation:ciSpin 20s linear infinite}

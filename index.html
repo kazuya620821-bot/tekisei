@@ -2,6 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -174,6 +175,55 @@ function countdownHTML(){
   const msg = n === 0 ? "今日が本番！　いつもの力を出そう" : `本番（1月9日）まで　あと <b style="font-size:1.6em;color:var(--accent,#d9480f)">${n}</b> 日`;
   return `<div class="card" style="text-align:center;padding:10px 12px;margin-bottom:10px">${msg}</div>`;
 }
+// ---- 仕上げ：1日のノルマ（本番前10日） ----
+const FIN_START = new Date(2026, 11, 30);
+// 解く順番（全50問）。FIN_GOD 問を解くと神に挑戦でき、お助けキャラ「家族の力」が加わる。
+const FIN_PLAN = ("I-F-01 II-F-01 I-R-01 II-F-02 I-F-02 " +
+  "I-F-03 II-F-03 I-M12-A15 II-R-04 I-F-04 " +
+  "II-F-04 I-F-05 I-S-A11 II-C-B02 I-R-04 " +
+  "I-S-A05 II-C-A12 I-S2-01 II-C-B06 I-M11-A13 " +
+  "I-M9-02 II-C-A01 I-X-01 II-J-A10 I-S-A02 " +
+  "I-M1-A01 II-C-A03 I-R-05 II-W-B08 I-S-B03 " +
+  "I-X-06 II-C-B05 I-M9-04 II-J-A11 II-X-04 " +
+  "I-R-06 II-C-A13 I-S-A09 II-J-A02 I-X-08 " +
+  "@S:電磁石 II-R-06 @M:グラフ II-W-B11 @S:電磁石 " +
+  "II-R-07 @S:電磁石 II-X-06 @W:作文 @W:作文").split(" ");
+const FIN_GOD = 50, FIN_PER_DAY = 10;
+let finCache = null;
+function finList(){ if (finCache) return finCache; const used = new Set(FIN_PLAN); return finCache = FIN_PLAN.map(k => {
+  if (k[0] !== "@") return byId(k) ? k : null;
+  const [s, name] = k.slice(1).split(":"), p = P.find(x => !used.has(x.id) && x.pat[0] === s && fieldOf(x).includes(name));
+  if (!p) return null; used.add(p.id); return p.id; }).filter(Boolean); }
+// その問題を、仕上げ期間に最初に解いた日（記録するか、送信待ちに入れると1問と数える）
+function finDate(pid){
+  let t = null;
+  db.results.concat(db.subs.filter(s => !s.mock)).forEach(r => { if (r.pid !== pid) return; const [y,m,d] = String(r.date).split("/").map(Number), x = new Date(y, m-1, d); if (x >= FIN_START && (!t || x < t)) t = x; });
+  return t;
+}
+function finState(){
+  const n = new Date(), now = new Date(n.getFullYear(), n.getMonth(), n.getDate()), left = Math.round((EXAM_DAY - now) / 86400000);
+  const finIds = finList(), when = finIds.map(finDate), before = finIds.filter((id,i) => !when[i] || +when[i] >= +now);   // 今日の朝の時点で残っていた問題
+  const q = left > 0 ? Math.max(FIN_PER_DAY, Math.ceil(before.length / left)) : 0;
+  const todays = before.slice(0, q);
+  return {left, todays, todayDone: todays.filter(id => finDate(id)).length, done: when.filter(Boolean).length, total: finIds.length,
+    godDone: when.slice(0, FIN_GOD).filter(Boolean).length, godTotal: Math.min(FIN_GOD, finIds.length)};
+}
+window.finState = finState;
+function finItem(id){ const p = byId(id), done = finDate(id); return `<button class="card item" data-go="#p/${p.id}"><span class="t"><b>${done ? "✓ " : ""}${esc(p.title)}</b><br><span class="muted">${esc(fieldOf(p))} ・ ${maxOf(p)}点</span></span>${stars(p.star)}${done ? '<span class="badge good">できた</span>' : ""}</button>`; }
+function finHTML(){
+  const s = finState(); if (s.left <= 0) return "";
+  const cleared = s.todays.length && s.todayDone >= s.todays.length;
+  return `<h2>今日のノルマ　${s.todayDone} / ${s.todays.length} 問</h2>
+  ${cleared ? '<div class="card" style="text-align:center"><b>今日のノルマ達成！　よくがんばった！</b></div>' : ""}
+  ${s.todays.map(finItem).join("")}
+  <p class="muted">「自己採点を記録する」か「送信待ちに入れる」で、1問クリア。<br>神への道　${s.godDone} / ${s.godTotal} 問</p>
+  <div class="grid"><button class="card tile" data-go="#fin"><b>仕上げ問題の一覧</b><span>全部解くと、神に挑戦できる</span></button></div>`;
+}
+function fin(){
+  title("仕上げ問題"); setHdr(""); showFab(false);
+  const s = finState();
+  $("#app").innerHTML = `<p class="muted">この${s.godTotal}問を全部解くと、神に挑戦できます。（${s.godDone} / ${s.godTotal} 問）</p>` + finList().slice(0, FIN_GOD).map(finItem).join("");
+}
 function home(){
   if (window.Buddy) setTimeout(() => Buddy.check(), 400);
   title("適性検査トレーニング"); setHdr(""); showFab(false);
@@ -181,6 +231,7 @@ function home(){
   $("#app").innerHTML = `
   ${window.__loadBroken ? '<div class="msg">保存データを読み込めませんでした。元のデータはバックアップとして残してあります。お手数ですが、保護者の方にお知らせください。</div>' : ""}
   ${countdownHTML()}
+  ${finHTML()}
   ${window.Buddy ? Buddy.card() : ""}
   <p class="muted">岡山県立中学校の適性検査に備える練習アプリです。（問題は全てオリジナルです）</p>
   <h2>練習</h2>
@@ -673,7 +724,7 @@ function route(){
   stopTimer(); cur = null; window.scrollTo(0,0);
   const h = location.hash.replace(/^#/,"").split("/");
   if (h[0] === "weak" || h[0] === "stats" || h[0] === "mweak") { if (!window.__parent) { location.hash = ""; return; } } else window.__parent = false;
-  ({"list": () => list(h[1]), "p": () => practice(h[1]), "mock": () => mockStart(h[1], h[2]), "stats": stats, "weak": weak, "review": review, "mrev": mrev, "inbox": () => inbox(), "mscore": () => inbox(false, true), "mweak": mockWeak, "buddy": () => Buddy.page(), "boss": () => Buddy.boss(), "codex": () => Buddy.codex()}[h[0]] || home)();
+  ({"list": () => list(h[1]), "p": () => practice(h[1]), "mock": () => mockStart(h[1], h[2]), "stats": stats, "weak": weak, "review": review, "mrev": mrev, "fin": fin, "inbox": () => inbox(), "mscore": () => inbox(false, true), "mweak": mockWeak, "buddy": () => Buddy.page(), "boss": () => Buddy.boss(), "codex": () => Buddy.codex()}[h[0]] || home)();
   $("#back").classList.toggle("hide", !h[0]);
 }
 addEventListener("hashchange", route);
