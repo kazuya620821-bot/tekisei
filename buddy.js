@@ -180,9 +180,44 @@ window.BUDDY_CFG = {
     return {days, dorm, dad, sleeping, sleepy, happy: happy && !dad, prof, state: dad ? "dad" : sleeping ? "sleep" : happy ? "happy" : "normal"};
   }
 
-  function form() {
+  // 育成中の本当の姿（成長・旅立ちの判定はこちら）
+  function realForm() {
     const b = B();
     return {stage: b.stage, type: b.typeLock, lean: b.stage === 0 ? decideType(b.xpSub) : null};
+  }
+  // 画面や戦いに出る姿（全キャラ解放のあとは、選んだ姿になる）
+  function form() {
+    const p = B().pick;
+    return p ? {stage: p.stage, type: p.type, lean: null} : realForm();
+  }
+  // 全キャラ解放：究極進化を4体達成したら、好きな姿を選べる
+  const UNLOCK_NEED = 4;
+  const canUnlock = () => { const b = B(); return !b.unlockAll && (b.friends || []).length + (b.stage >= 3 ? 1 : 0) >= UNLOCK_NEED; };
+  function askUnlock() {
+    const o = document.createElement("div"); o.className = "bd-evo"; document.body.appendChild(o);
+    o.innerHTML = `<div class="box"><h2>全キャラ解放</h2><p>条件を満たしたので全キャラ解放できます、解放しますか？</p><div class="row" style="justify-content:center;gap:10px"><button class="primary" id="bdYes">はい</button><button id="bdNo">いいえ</button></div></div>`;
+    o.querySelector("#bdNo").onclick = () => o.remove();
+    o.querySelector("#bdYes").onclick = () => {
+      B().unlockAll = todayStr(); persist();
+      o.innerHTML = `<div class="box"><h2>全キャラ解放！</h2><p>好きなキャラを選べるようになったよ。</p><button class="primary" id="bdOk">やったー！</button></div>`;
+      o.querySelector("#bdOk").onclick = () => { o.remove(); page(); };
+    };
+  }
+  // 別の姿を選んでいるときは、育成中の子を示す
+  const growLabel = () => { const r = realForm(); return B().pick ? "育てている子（" + (r.stage === 0 ? "タマゴ" : TYPES[r.type].n + "・" + STAGE_NAMES[r.stage]) + "）　" : ""; };
+  function pickHTML() {
+    const b = B(), p = b.pick;
+    if (!b.unlockAll) return canUnlock() ? `<div class="card" style="text-align:center"><button class="primary" id="bdUnlock">全キャラ解放</button></div>` : "";
+    const rows = TYPE_ORDER.map(k => `<div class="bd-sub" style="margin:10px 0 4px">${esc(TYPES[k].n)}（${esc(TYPES[k].l)}）</div><div class="dv-grid">${[1, 2, 3].map(n => `<button class="dv-b bd-pick ${p && p.type === k && p.stage === n ? "on" : ""}" data-t="${k}" data-s="${n}"><img src="c_${k}_${n}.webp" style="height:120px;object-fit:contain" alt="" draggable="false">${STAGE_NAMES[n]}</button>`).join("")}</div>`).join("");
+    return `<div class="card"><button class="primary" id="bdPickOpen">好きなキャラを選ぶ</button>${p ? ` <button id="bdPickReset">育てている子にもどす</button>` : ""}<div id="bdPickList" hidden>${rows}</div></div>`;
+  }
+  function bindPick() {
+    const q = id => document.getElementById(id);
+    if (q("bdUnlock")) q("bdUnlock").onclick = askUnlock;
+    if (q("bdPickOpen")) q("bdPickOpen").onclick = () => { q("bdPickList").hidden = !q("bdPickList").hidden; };
+    const set = v => { B().pick = v; persist(); page(); window.scrollTo(0, 0); };
+    if (q("bdPickReset")) q("bdPickReset").onclick = () => set(null);
+    document.querySelectorAll(".bd-pick").forEach(x => x.onclick = () => set({type: x.dataset.t, stage: +x.dataset.s}));
   }
   const stageNo = f => Math.max(1, Math.min(3, f.stage));
   function spriteSrc(f, state) {
@@ -519,15 +554,15 @@ window.BUDDY_CFG = {
   function line(st, f) { const k = st.state + (st.sleepy ? "s" : "") + f.stage; if (k !== curLineKey) { curLineKey = k; curLine = lineFor(st, f); } return curLine; }
 
   function card() {
-    const f = form(), st = status(), nx = nextInfo(f, st.prof);
+    const f = form(), st = status(), nx = nextInfo(realForm(), st.prof);
     let prog = "";
     if (st.state !== "dad") {
-      if (nx) prog = `<div class="bar" style="margin-top:8px"><i style="width:${Math.round(nx.frac * 100)}%"></i></div><div class="bd-sub">${nx.need.length ? "次：" + esc(nx.need.join("／")) : "もうすぐ成長するよ！"}</div>`;
+      if (nx) prog = `<div class="bar" style="margin-top:8px"><i style="width:${Math.round(nx.frac * 100)}%"></i></div><div class="bd-sub">${esc(growLabel())}${nx.need.length ? "次：" + esc(nx.need.join("／")) : "もうすぐ成長するよ！"}</div>`;
       else prog = `<div class="bd-sub" style="margin-top:8px">究極進化まで育ったよ！旅立ちもできるよ。</div>`;
     }
     return `<button class="card bd-card" data-go="#buddy">${sprite(false, f, st)}<div class="bd-info">
       <div class="bd-name">${esc(nameOf(f, st.state))}</div><div class="bd-sub">${esc(subName(f, st.state))}　経験値 ${B().xp}${streakInfo().cur >= 2 ? "　連続 " + streakInfo().cur + "日" : ""}</div>
-      <div class="bd-say">${esc(line(st, f))}</div>${prog}</div></button>`;
+      <div class="bd-say">${esc(line(st, f))}</div>${prog}${canUnlock() ? '<div class="bd-sub">✨ 全キャラ解放ができるよ！ここをタップ</div>' : ""}</div></button>`;
   }
 
   function weekCount() {
@@ -552,27 +587,28 @@ window.BUDDY_CFG = {
     persist(); return true;
   }
   function page() {
-    const f = form(), st = status(), b = B(), nx = nextInfo(f, st.prof);
+    const f = form(), r = realForm(), st = status(), b = B(), nx = nextInfo(r, st.prof);
     title(nameOf(f, st.state)); setHdr(""); showFab(false);
     const mx = Math.max(1, Math.max.apply(null, SUBJ.map(s => b.xpSub[s] || 0)));
     const tot = Math.max(1, b.xp);
     const xrows = SUBJ.map(s => `<div class="bd-row"><b>${SUBJN[s]}</b><div class="bar sx"><i style="width:${Math.round((b.xpSub[s] || 0) / mx * 100)}%"></i></div><span>${Math.round(b.xpSub[s] || 0)}（${Math.round((b.xpSub[s] || 0) / tot * 100)}%）</span></div>`).join("");
     const prow = SUBJ.map(s => `<div class="bd-row"><b>${SUBJN[s]}</b><div class="bar"><i style="width:${st.prof[s]}%"></i></div><span>${st.prof[s]}</span></div>`).join("");
     const evo = b.evo.slice(-6).reverse().map(e => `<li>${esc(e.date)}　${e.stage === 1 ? "卵から " + TYPES[e.type].l + "（" + TYPES[e.type].n + "）がかえった" : TYPES[e.type].n + "が" + STAGE_NAMES[e.stage] + "になった"}</li>`).join("");
-    const lean = f.stage === 0 ? decideType(b.xpSub) : null;
-    const typeMsg = f.stage === 0
+    const lean = r.stage === 0 ? decideType(b.xpSub) : null;
+    const typeMsg = r.stage === 0
       ? (lean ? "今のところ「" + esc(TYPES[lean].l) + "」になりそう。経験値" + C.hatchXp + "でかえるまで、変わるかもしれないよ。" : "まだ、どんな子が生まれるか分からないよ。いろいろな科目を解いてみよう。")
-      : (esc(TYPES[f.type].l + "（" + TYPES[f.type].n + "）の姿です。") + (f.stage < 3 && decideType(b.xpSub) && decideType(b.xpSub) !== f.type ? "　次の進化では「" + esc(TYPES[decideType(b.xpSub)].l) + "」になりそう。進化まで、変わるかもしれないよ。" : (f.stage < 3 ? "　次の進化でも、この調子なら同じ型だよ。" : "")));
+      : (esc(TYPES[r.type].l + "（" + TYPES[r.type].n + "）の姿です。") + (r.stage < 3 && decideType(b.xpSub) && decideType(b.xpSub) !== r.type ? "　次の進化では「" + esc(TYPES[decideType(b.xpSub)].l) + "」になりそう。進化まで、変わるかもしれないよ。" : (r.stage < 3 ? "　次の進化でも、この調子なら同じ型だよ。" : "")));
     $("#app").innerHTML = `
     <div class="card bd-big">${sprite(true, f, st)}
       <div class="bd-name">${esc(nameOf(f, st.state))}</div><div class="bd-sub">${esc(subName(f, st.state))}</div>
       <div class="bd-say">${esc(line(st, f))}</div></div>
+    ${pickHTML()}
     <h2>連続スタンプ</h2>
     <div class="card"><div class="bd-week">${weekStamps().map(x => `<div class="${x.done ? "d" : x.rest ? "r" : ""} ${x.today ? "t" : ""}">${x.n}<br>${x.done ? "✔" : x.rest ? "休" : "・"}</div>`).join("")}</div><div class="bd-sub" style="margin-top:8px">今 <b>${streakInfo().cur}</b> 日連続　／　最高 ${streakInfo().best} 日　／　お休みチケット：${streakInfo().ticketLeft ? "今週は 1回使えるよ" : "今週は 使ったよ"}</div><p class="note" style="margin:6px 0 0">問題を1つ記録した日に、スタンプがつきます。3・5・7・10・14・21・30日で、ボーナス経験値。1日休んでも、週に1回は 続きます。とぎれても、経験値は へりません。</p></div>
     <h2>経験値</h2>
     <div class="card"><div>${b.xp} <span class="muted">経験値</span>　<span class="muted">今週 ${weekCount()}日 がんばったよ</span></div>
-      ${nx ? `<div class="bar" style="margin:8px 0"><i style="width:${Math.round(nx.frac * 100)}%"></i></div><div class="bd-sub">次は「${esc(nx.label)}」　${nx.need.length ? esc(nx.need.join("／")) : "条件はそろっているよ。1問やると成長するかも！"}</div>` : `<div class="bd-sub" style="margin-top:6px">究極進化まで育ちました。</div>`}</div>
-    ${f.stage === 3 ? `<h2>旅立ちのとき</h2><div class="card"><p style="margin:0 0 8px">${esc(TYPES[f.type].n)}は、りっぱに育ちました。旅立つと、${esc(TYPES[f.type].n)}は「お助けキャラ」として、BOSSとの戦いで力を貸してくれます。そして新しいタマゴが始まります。</p><p class="note" style="margin:0 0 10px">記録・図鑑・解いた問題の履歴は消えません。新しい周では、同じ問題をもう一度やると、また経験値がもらえます。</p><button class="primary" id="bdDepart">旅立たせて、新しいタマゴをむかえる</button></div>` : ""}
+      ${nx ? `<div class="bar" style="margin:8px 0"><i style="width:${Math.round(nx.frac * 100)}%"></i></div><div class="bd-sub">${esc(growLabel())}次は「${esc(nx.label)}」　${nx.need.length ? esc(nx.need.join("／")) : "条件はそろっているよ。1問やると成長するかも！"}</div>` : `<div class="bd-sub" style="margin-top:6px">究極進化まで育ちました。</div>`}</div>
+    ${r.stage === 3 ? `<h2>旅立ちのとき</h2><div class="card"><p style="margin:0 0 8px">${esc(TYPES[r.type].n)}は、りっぱに育ちました。旅立つと、${esc(TYPES[r.type].n)}は「お助けキャラ」として、BOSSとの戦いで力を貸してくれます。そして新しいタマゴが始まります。</p><p class="note" style="margin:0 0 10px">記録・図鑑・解いた問題の履歴は消えません。新しい周では、同じ問題をもう一度やると、また経験値がもらえます。</p><button class="primary" id="bdDepart">旅立たせて、新しいタマゴをむかえる</button></div>` : ""}
     ${helperCards()}
     <h2>科目ごとの経験値</h2>
     <div class="card">${xrows}<p class="note" style="margin:6px 0 0">解いた問題の科目に経験値がたまります。卵がかえるときと、進化するときに、この割合で型が決まります。</p>
@@ -589,8 +625,9 @@ window.BUDDY_CFG = {
       const open = () => { box.innerHTML = `<h2>ごほうび画像の設定（保護者用）</h2><div class="card"><p class="note" style="margin:0 0 6px">点数ごとに出す画像を、この端末の写真から選べます（この端末の中だけに保存され、ネットには出ません）。選ばない場合は、キャラクターが出ます。</p><div id="rwSet"></div><div class="row" style="margin-top:10px"><button id="rwHide">この設定をかくす</button></div></div><h2>開発者モード（保護者用）</h2><div class="card"><p class="note" style="margin:0 0 8px">ONにすると、BOSS・神と条件に関係なく戦えます（演出の確認用）。記録は残りません。アプリを開き直すとOFFに戻ります。</p><button id="devTg" class="primary"></button></div>`; rewardSettings(); const dt = document.getElementById("devTg"); const dl = () => { dt.textContent = "開発者モード：" + (devMode ? "ON（BOSS画面に出ます）" : "OFF"); }; dl(); dt.onclick = () => { devMode = !devMode; dl(); }; document.getElementById("rwHide").onclick = () => { box.innerHTML = ""; }; box.scrollIntoView({behavior: "smooth", block: "center"}); };
       tap.onclick = () => { const now = Date.now(); if (now - t0 > 3000) n = 0; t0 = now; if (++n >= 5) { n = 0; open(); } };
     })();
+    bindPick();
     const dp = document.getElementById("bdDepart");
-    if (dp) dp.onclick = () => { if (confirm(TYPES[f.type].n + "を旅立たせて、新しいタマゴをむかえますか？\n（" + TYPES[f.type].n + "は「お助けキャラ」として残ります）")) { if (depart()) { toast(0); location.hash = "#buddy"; route(); } } };
+    if (dp) dp.onclick = () => { if (confirm(TYPES[r.type].n + "を旅立たせて、新しいタマゴをむかえますか？\n（" + TYPES[r.type].n + "は「お助けキャラ」として残ります）")) { if (depart()) { toast(0); location.hash = "#buddy"; route(); } } };
   }
 
   function hintOf(k) {
@@ -612,10 +649,10 @@ window.BUDDY_CFG = {
     const egg = `<div class="card it"><div class="eg">${eggSVG(0.2, "normal")}</div><b>タマゴ</b><small>始まりの姿</small></div>`;
     const rows = TYPE_ORDER.map(k => {
       const slots = [1, 2, 3].map(n => {
-        const ok = !!fm[k + "_" + n]; if (ok) got++;
+        const ok = !!b.unlockAll || !!fm[k + "_" + n]; if (ok) got++;
         return `<div class="sl ${ok ? "" : "lock"}"><img src="${ok ? "c_" + k + "_" + n + ".webp" : BLANK}" alt="" draggable="false"><small>${STAGE_NAMES[n]}</small></div>`;
       }).join("");
-      const any = [1, 2, 3].some(n => fm[k + "_" + n]);
+      const any = !!b.unlockAll || [1, 2, 3].some(n => fm[k + "_" + n]);
       return `<div class="card cxrow ${any ? "" : "lockrow"}"><div class="cxh">${any ? `<b>${esc(TYPES[k].n)}</b><small>${esc(TYPES[k].l)}</small>` : `<b>？？？</b><small>${esc(hintOf(k))}</small>`}</div><div class="cxs">${slots}</div></div>`;
     }).join("");
     const dad = `<div class="card it ${b.dadFound ? "" : "lock"}"><img src="${b.dadFound ? DAD_IMG : BLANK}" alt="" draggable="false"><b>${b.dadFound ? "お父さん" : "？？？"}</b><small>${b.dadFound ? "休みが続くと現れる" : "かくれキャラ"}</small></div>`;
@@ -635,7 +672,7 @@ window.BUDDY_CFG = {
   function evoOverlay(all) {
     const sps = all.filter(e => e.kind === "special").map(e => e.id), evs = all.filter(e => e.kind !== "special");
     if (!evs.length) { specialOverlay(sps, () => { if (location.hash === "" || location.hash === "#") route(); }); return; }
-    const f = form(), hatch = evs.find(e => e.kind === "hatch");
+    const f = realForm(), hatch = evs.find(e => e.kind === "hatch");
     const o = document.createElement("div"); o.className = "bd-evo";
     document.body.appendChild(o);
     const done = () => { o.remove(); if (sps.length) specialOverlay(sps, () => { if (location.hash === "" || location.hash === "#") route(); }); else if (location.hash === "" || location.hash === "#") route(); };
@@ -738,7 +775,7 @@ window.BUDDY_CFG = {
 
   const finDone = () => { const s = window.finState && window.finState(); return !!s && s.godDone >= s.godTotal; };
   function bossCheck(id, f) {
-    f = f || form();
+    f = f || {stage: Math.max(form().stage, realForm().stage)};
     const r = BOSS_CFG[id], prof = proficiency(), lacks = [], subs = [], up = (lap() - 1) * LAP_UP;
     const mn = r.min ? Math.min(100, r.min + up) : 0, av = r.avg ? Math.min(100, r.avg + up) : 0;
     if (f.stage < r.stage) lacks.push("stage");
